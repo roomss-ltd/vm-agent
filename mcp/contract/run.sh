@@ -1,12 +1,11 @@
 #!/bin/sh
-# The vm-agent <-> control-panel contract test: this checkout's real vm_mcp tools and bin/jarvis against a control-panel
-# checkout's real agent API. The panel is copied to a temp dir and this folder's *_test.go files are added to it, so
-# the tests run inside the panel's own package on an isolated home with fake zellij sockets and a fake Hermes;
-# nothing live is touched. Needs go and uv.
+# The vm-agent <-> control-panel contract test: this checkout's real vm_mcp tools, bin/jarvis and fleet pings against a
+# control-panel checkout's real agent API. The panel is copied to a temp dir and this folder's *_test.go files are
+# added to it, so the tests run inside the panel's own package on an isolated home with a fake /proc, fake zellij and
+# a fake Hermes; nothing live is touched. Needs go, uv and python3.
 #   mcp/contract/run.sh <control-panel checkout>
 # Environment: RACE=1 runs under the race detector; TIMEOUT=40m overrides the 20m go test timeout; RUN=<regexp>
-# picks other tests (default ^TestVMAgent); LIVE_VM_AGENT_DIR=<deployed vm-agent checkout> also checks that
-# checkout's client against the panel (the live-companion test).
+# picks other tests (default ^TestVMAgent).
 set -eu
 PANEL=${1:?usage: run.sh <control-panel checkout>}
 VM=$(cd "$(dirname "$0")/../.." && pwd)
@@ -31,6 +30,4 @@ git -C "$PANEL" status --short
 cp "$VM"/mcp/contract/*_test.go "$T/"
 # -race needs cgo, which may be off in your go environment: RACE=1 turns it on for this command only
 [ -n "${RACE:-}" ] && export CGO_ENABLED=1 CC="${RACE_CC:-gcc}"
-# the ticket effect seam's tests build only where the panel has the seam (tickets_seam_test.go, tag seam)
-TAGS=""; grep -qs "^var featTicketBeforeEffect" "$T"/*.go && TAGS="-tags=seam" && echo "seam tests: on (featTicketBeforeEffect present)"
-cd "$T" && VM_AGENT_DIR="$VM" LIVE_VM_AGENT_DIR="${LIVE_VM_AGENT_DIR:-}" go test -count=1 $TAGS ${RACE:+-race} -timeout "${TIMEOUT:-20m}" -run "${RUN:-^TestVMAgent}" -v .
+cd "$T" && VM_AGENT_DIR="$VM" go test -count=1 ${RACE:+-race} -timeout "${TIMEOUT:-20m}" -run "${RUN:-^TestVMAgent}" -v .

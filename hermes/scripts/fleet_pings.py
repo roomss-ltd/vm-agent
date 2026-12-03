@@ -15,8 +15,8 @@ import urllib.request
 PANEL = os.environ.get("PANEL_AGENT_URL", "http://127.0.0.1:7778")
 TOKEN_FILE = os.path.expanduser("~/.config/control-panel/agent-token")
 STATE = os.path.expanduser("~/.local/state/vm-agent/pings.json")
-KINDS = set(os.environ.get("VM_AGENT_PING_KINDS", "done,asking,stalled,ci,sec,disk,mem,thread").split(","))
-ICON = {"done": "✅", "asking": "❓", "stalled": "⏳", "ci": "❌", "sec": "🛡", "disk": "💾", "mem": "🧠", "thread": ""}
+KINDS = set(os.environ.get("VM_AGENT_PING_KINDS", "done,asking,stalled,ci,sec,disk,mem").split(","))
+ICON = {"done": "✅", "asking": "❓", "stalled": "⏳", "ci": "❌", "sec": "🛡", "disk": "💾", "mem": "🧠"}
 
 
 def panel(path):
@@ -41,22 +41,11 @@ def question(session, pane):
     return f"{p.get('q', '')}\n{opts}"
 
 
-def teams():
-    """The zellij sessions threads' teams work in: their news goes to their lead (the panel does that), not here."""
-    try:
-        return {t["team"] for t in panel("/agent/threads").get("threads") or [] if t.get("status") != "archived"}
-    except Exception:
-        return set()
-
-
 def render(note):
     """One notification as Telegram text: an icon and title, a [tag] a reply can be routed by, and a short body."""
     line = f"{ICON.get(note['kind'], '•')} {note['title']}".strip()
     go = note.get("go", "")
-    if go.startswith("thread:"):  # a lead that needs the owner: the tag on the first line routes a reply back
-        line += f" [{go}]"
-        body = note.get("body", "")
-    elif go.startswith("pane:"):
+    if go.startswith("pane:"):
         _, session, pane = go.split(":", 2)
         line += f" [{session}:{pane}]"
         body = question(session, pane) if note["kind"] == "asking" else ""
@@ -81,9 +70,7 @@ def main():
         last = None
     if last is None or last > top:  # first run, or the panel's notes were reset: start from now
         last = top
-    team = teams()
-    new = [n for n in reversed(notes) if n["id"] > last and n["kind"] in KINDS
-           and not (n.get("go", "").startswith("pane:") and n["go"].split(":")[1] in team)]
+    new = [n for n in reversed(notes) if n["id"] > last and n["kind"] in KINDS]
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     with open(STATE + ".tmp", "w") as f:
         json.dump({"last": top}, f)

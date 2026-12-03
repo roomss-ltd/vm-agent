@@ -27,7 +27,7 @@ MCP server exposes that to you. Addresses are `session:pane` (pane ids are zelli
 | Interrupt (Esc) / stop a command (Ctrl c) | `pane_keys` |
 | New session/tab/pane, optionally start Claude with a first prompt | `open_terminal` |
 | Close a pane/tab/session | `close_terminal` (ask first if an agent is working there) |
-| CPU/memory/disk, CI runners and jobs, security checklist | `vm_status(view)` |
+| CPU/memory/disk, CI runners and jobs | `vm_status(view)` |
 | What happened lately (finished/asking/stalled agents, CI failures, disk) | `recent_events` |
 
 ## Conventions
