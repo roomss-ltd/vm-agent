@@ -32,7 +32,7 @@ func TestVMAgentContract(t *testing.T) {
 	if vm == "" {
 		t.Skip("VM_AGENT_DIR: the vm-agent checkout to test")
 	}
-	p := newVMPanel(t)
+	p := vmNewPanel(t)
 	home := p.e.s.cfg.home
 
 	// C1: every /agent route named in the clients' source answers with its own handler, not the mux's 404

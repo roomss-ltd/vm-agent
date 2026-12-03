@@ -70,9 +70,10 @@ Hermes keeps one session per conversation. The names tell you who is talking:
 | `agent-<session>-<pane>` (`agent-shell` outside zellij) | an agent's own conversation with JARVIS | created by `bin/jarvis` |
 
 Main JARVIS is the panel session plus the Telegram DM and the per-pane sessions: one identity, one shared memory. The
-panel's Assistant view merges the panel and Telegram conversations into one chat in time order, each message labelled with
-its channel, and sends what you type to the `panel` session. (Old `thread-<id>` sessions, from when big pieces of work got a
-lead of their own, are no conversation any more: the panel does not show them.)
+panel's J.A.R.V.I.S view (its Messages tab) merges the panel, Telegram and `agent-*` conversations into one chat in time
+order, each message labelled with its channel (an agent's as `Claude · <session>:<pane>`), and sends what you type to the
+`panel` session. (Old `thread-<id>` sessions, from when big pieces of work got a lead of their own, are no conversation
+any more: the panel does not show them.)
 
 ## How a message travels
 

@@ -1,4 +1,5 @@
 // A few tasks at a glance: each with its status, progress bar and where it stands.
+/** @jsxRuntime automatic */
 import { Attachment, Column, Divider, Row, Text } from "@message-ui/components";
 import { T, card } from "../theme";
 

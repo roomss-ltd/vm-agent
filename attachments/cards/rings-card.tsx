@@ -1,4 +1,5 @@
 // Three goals at a glance, Apple Watch style: today's CI passes vs target, agents done vs started, inbox zero…
+/** @jsxRuntime automatic */
 import { ActivityRings, Attachment, Column, Row, Text } from "@message-ui/components";
 import { T, card } from "../theme";
 

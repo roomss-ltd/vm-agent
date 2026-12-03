@@ -6,6 +6,8 @@
 // <card> is a name in cards/ (metric-card) or a path to any .tsx template (default export + PreviewSize). With
 // --props the card draws exactly those props (a left-out delta or caption stays out: never the sample's made-up
 // data); without, it draws its PreviewProps. Prints the PNG's path. Preview them all live: npm run dev.
+// Each card carries a `@jsxRuntime automatic` pragma (line 2, under the "about" line --list reads) because tsx only
+// reads tsconfig.json from the folder it runs in: run from the repo root, the cards would compile without it.
 import { renderToPng } from "@message-ui/render";
 import { createElement } from "react";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";

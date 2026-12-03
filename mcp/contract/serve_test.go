@@ -25,7 +25,7 @@ func TestVMAgentServe(t *testing.T) {
 	if self {
 		dir = t.TempDir()
 	}
-	p := newVMPanel(t)
+	p := vmNewPanel(t)
 	writeFile(t, filepath.Join(dir, "panel.env"), fmt.Sprintf("PANEL_AGENT_URL=%s\nPANEL_AGENT_TOKEN_FILE=%s\nSMOKE_SESSION=%s\nSMOKE_PANE=3\n",
 		p.url, p.tok, vmSession))
 	if self {

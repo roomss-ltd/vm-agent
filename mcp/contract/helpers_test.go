@@ -66,8 +66,8 @@ func (z *vmZellij) calls() []string {
 	return out
 }
 
-// newVMPanel serves a fresh test panel's agent API (isolated home and state, fake zellij, nothing live touched).
-func newVMPanel(t *testing.T) *vmPanel {
+// vmNewPanel serves a fresh test panel's agent API (isolated home and state, fake zellij, nothing live touched).
+func vmNewPanel(t *testing.T) *vmPanel {
 	t.Helper()
 	e := newTestServer(t)
 	_, f := newFakeZellij(map[string]string{

@@ -1,5 +1,5 @@
 """Fleet pings: the control panel's new notifications (agents finished / asking / stuck, CI failures,
-security, disk, memory) as one Telegram message. Run every minute by a no-agent Hermes cron job
+disk, memory) as one Telegram message. Run every minute by a no-agent Hermes cron job
 (setup.sh creates it); whatever this prints is delivered, nothing printed means no message.
 
 Installed into ~/.hermes/scripts/ by setup.sh (Hermes only runs cron scripts from there); the source
@@ -15,8 +15,8 @@ import urllib.request
 PANEL = os.environ.get("PANEL_AGENT_URL", "http://127.0.0.1:7778")
 TOKEN_FILE = os.path.expanduser("~/.config/control-panel/agent-token")
 STATE = os.path.expanduser("~/.local/state/vm-agent/pings.json")
-KINDS = set(os.environ.get("VM_AGENT_PING_KINDS", "done,asking,stalled,ci,sec,disk,mem").split(","))
-ICON = {"done": "✅", "asking": "❓", "stalled": "⏳", "ci": "❌", "sec": "🛡", "disk": "💾", "mem": "🧠"}
+KINDS = set(os.environ.get("VM_AGENT_PING_KINDS", "done,asking,stalled,ci,disk,mem").split(","))
+ICON = {"done": "✅", "asking": "❓", "stalled": "⏳", "ci": "❌", "disk": "💾", "mem": "🧠"}
 
 
 def panel(path):

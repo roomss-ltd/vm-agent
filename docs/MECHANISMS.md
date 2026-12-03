@@ -102,7 +102,7 @@ hermes cron list                            # a job named fleet-pings
 (`GET /agent/notes`), picks the ones newer than the last it saw, and **prints** them; whatever it prints is delivered to
 the Telegram home chat, and printing nothing sends nothing. No model is involved (`--no-agent`).
 
-- Kinds sent: `done, asking, stalled, ci, sec, disk, mem` (override with `VM_AGENT_PING_KINDS`, a comma list).
+- Kinds sent: `done, asking, stalled, ci, disk, mem` (override with `VM_AGENT_PING_KINDS`, a comma list).
 - At most the last 10 new notes per message; the first run starts from "now" so history is not replayed; if the
   panel's note ids were reset, it starts again from the newest note.
 - A pane's line carries an address the reply can use: `[<session>:<pane>]`. For an `asking` agent the ping includes the
@@ -220,7 +220,7 @@ without every agent holding a Telegram token.
 `JARVIS_URL` (default `http://127.0.0.1:8642`) and `PANEL_AGENT_URL` (default `http://127.0.0.1:7778`).
 
 **Check.** `python3 bin/test_jarvis.py` (a stand-in Hermes and panel; prints `ok`). Live: `jarvis --no-wait "test"` from a pane, then
-look for a conversation named "Claude agent <session>:<pane>" in the panel.
+look for the message in the panel's J.A.R.V.I.S Messages, labelled `Claude · <session>:<pane>`, with JARVIS's answer under it.
 
 ---
 

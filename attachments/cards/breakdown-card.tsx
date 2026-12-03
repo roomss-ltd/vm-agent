@@ -1,4 +1,5 @@
 // How a whole splits into parts: memory by process, spend by service, failures by cause. A donut and its legend.
+/** @jsxRuntime automatic */
 import { Attachment, DonutChart, Row, Column, Text } from "@message-ui/components";
 import { T, card } from "../theme";
 

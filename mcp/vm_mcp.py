@@ -288,7 +288,7 @@ def vm_status(view: str = "res") -> str:
 @mcp.tool()
 def recent_events(limit: int = 20) -> str:
     """The panel's latest notifications, newest first: agents that finished or need an answer or look
-    stuck, CI failures, security checks gone bad, disk or memory filling. Each has a `go` (pane:<session>:<id>)."""
+    stuck, CI failures, disk or memory filling. Each has a `go` (pane:<session>:<id>)."""
     notes = (panel("GET", "/agent/notes").get("notes") or [])[:max(1, min(limit, 200))]
     return "\n".join(
         f"#{n['id']} {time.strftime('%m-%d %H:%M', time.localtime(n['t']))} [{n['kind']}/{n['level']}] {n['title']}"

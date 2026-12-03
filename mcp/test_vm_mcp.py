@@ -73,8 +73,20 @@ assert set(re.findall(r"/agent/[a-z][a-z/]*[a-z]", src)) == {"/agent/snapshot", 
 assert "/api/" not in src, "an owner route in vm_mcp"
 
 # the real render.tsx: each card with only the props the panel's card spec requires, and a numeric delta, draws no
-# "undefined", "NaN" or sample text (nothing is filled in from PreviewProps any more). Needs attachments/node_modules.
+# "undefined", "NaN" or text from that card's own PreviewProps (nothing is filled in from them any more: a sample
+# subtitle, caption or delta in a text node fails). Needs attachments/node_modules.
+def strs(v):
+    """Every string inside a props value, at any depth."""
+    if isinstance(v, str):
+        return [v]
+    if isinstance(v, dict):
+        v = list(v.values())
+    return [s for x in v for s in strs(x)] if isinstance(v, list) else []
+
+
 if os.path.isdir(os.path.join(m.ATTACH, "node_modules")):
+    samples = {c["card"]: set(strs(c["sampleProps"])) for c in json.loads(m._cards("--list", timeout=60).stdout)}
+    assert len(samples) == 5, samples.keys()
     for card, props in [("metric-card", {"title": "T", "value": 1, "series": [1, 2]}),
                         ("metric-card", {"title": "T", "value": 1, "series": [1, 2], "delta": -3}),
                         ("breakdown-card", {"title": "T", "segments": [{"label": "a", "value": 1}]}),
@@ -82,7 +94,9 @@ if os.path.isdir(os.path.join(m.ATTACH, "node_modules")):
                         ("rings-card", {"title": "T", "rings": [{"label": x, "current": 1, "goal": 2} for x in "abc"]}),
                         ("tasks-card", {"title": "T", "tasks": [{"id": 1, "title": "a", "status": "done"}]})]:
         r = m._cards(card, "--html", "--props", json.dumps(props), timeout=60)
-        assert r.returncode == 0 and not re.search(r"undefined|NaN|week before", r.stdout), (card, r.stderr[-800:], r.stdout)
+        texts = re.findall(r">([^<]+)<", r.stdout)
+        leaked = [s for s in samples[card] - set(strs(props)) if any(s in t for t in texts)]
+        assert r.returncode == 0 and not leaked and not re.search(r"undefined|NaN", r.stdout), (card, leaked, r.stderr[-800:], r.stdout)
 else:
     print("skipped the real card renders: no attachments/node_modules (./setup.sh installs it)")
 

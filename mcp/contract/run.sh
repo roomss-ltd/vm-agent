@@ -6,6 +6,8 @@
 #   mcp/contract/run.sh <control-panel checkout>
 # Environment: RACE=1 runs under the race detector; TIMEOUT=40m overrides the 20m go test timeout; RUN=<regexp>
 # picks other tests (default ^TestVMAgent).
+# To check a deployed vm-agent against a panel, run THAT checkout's run.sh: each checkout carries the contract for its
+# own client (the old LIVE_VM_AGENT_DIR companion test is gone; the panel and vm-agent deploy together).
 set -eu
 PANEL=${1:?usage: run.sh <control-panel checkout>}
 VM=$(cd "$(dirname "$0")/../.." && pwd)

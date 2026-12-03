@@ -1,4 +1,5 @@
 // A headline number with its trend: CPU, spend, CI pass rate, requests… One big value, how it moved, a line chart.
+/** @jsxRuntime automatic */
 import { Attachment, Heading, LineChart, Row, Text } from "@message-ui/components";
 import { T, card } from "../theme";
 
