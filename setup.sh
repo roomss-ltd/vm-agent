@@ -73,6 +73,12 @@ mkdir -p ~/.hermes/plugins
 ln -sfn "$HERE/hermes/plugins/vm-telegram" ~/.hermes/plugins/vm-telegram
 hermes config get plugins.enabled 2>/dev/null | grep -q vm-telegram || hermes plugins enable vm-telegram >/dev/null
 
+# Links this script made to files the repo no longer has (the old thread playbook and feature helpers): only a
+# symlink into this repo whose target is gone, so nothing the owner made is touched.
+for l in ~/.hermes/* ~/.local/bin/*; do
+  if [ -L "$l" ] && [ ! -e "$l" ] && [[ "$(readlink "$l")" == "$HERE"/* ]]; then rm -f "$l"; fi
+done
+
 # Claude agents talk to JARVIS with `jarvis` (bin/jarvis); the jarvis skill tells Claude Code when and how.
 mkdir -p ~/.local/bin ~/.claude/skills
 ln -sfn "$HERE/bin/jarvis" ~/.local/bin/jarvis

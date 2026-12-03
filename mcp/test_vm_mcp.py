@@ -72,6 +72,20 @@ assert set(re.findall(r"/agent/[a-z][a-z/]*[a-z]", src)) == {"/agent/snapshot", 
     "/agent/pane/files", "/agent/pane/input", "/agent/term/new", "/agent/term/close", "/agent/notes"}, re.findall(r"/agent/\S+", src)
 assert "/api/" not in src, "an owner route in vm_mcp"
 
+# the real render.tsx: each card with only the props the panel's card spec requires, and a numeric delta, draws no
+# "undefined", "NaN" or sample text (nothing is filled in from PreviewProps any more). Needs attachments/node_modules.
+if os.path.isdir(os.path.join(m.ATTACH, "node_modules")):
+    for card, props in [("metric-card", {"title": "T", "value": 1, "series": [1, 2]}),
+                        ("metric-card", {"title": "T", "value": 1, "series": [1, 2], "delta": -3}),
+                        ("breakdown-card", {"title": "T", "segments": [{"label": "a", "value": 1}]}),
+                        ("list-card", {"title": "T", "items": [{"title": "a"}]}),
+                        ("rings-card", {"title": "T", "rings": [{"label": x, "current": 1, "goal": 2} for x in "abc"]}),
+                        ("tasks-card", {"title": "T", "tasks": [{"id": 1, "title": "a", "status": "done"}]})]:
+        r = m._cards(card, "--html", "--props", json.dumps(props), timeout=60)
+        assert r.returncode == 0 and not re.search(r"undefined|NaN|week before", r.stdout), (card, r.stderr[-800:], r.stdout)
+else:
+    print("skipped the real card renders: no attachments/node_modules (./setup.sh installs it)")
+
 # render_card: the props go to render.tsx exactly as given; the answer names the PNG for both channels
 ran = []
 m._cards = lambda *a, timeout=120: ran.append(a) or subprocess.CompletedProcess(a, 0, "/home/u/jarvis-files/cards/m.png\n", "")

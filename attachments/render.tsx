@@ -20,7 +20,8 @@ const load = async (p: string) => (await import(pathToFileURL(p).href)).default;
 
 if (args[0] === "--list") {
   const out = [];
-  for (const f of readdirSync(join(here, "cards")).filter((f) => f.endsWith(".tsx")).sort()) {
+  // visual-gallery is the dev preview sheet (sample data on every card), not a card the panel accepts
+  for (const f of readdirSync(join(here, "cards")).filter((f) => f.endsWith(".tsx") && f !== "visual-gallery.tsx").sort()) {
     const C = await load(join(here, "cards", f));
     const about = readFileSync(join(here, "cards", f), "utf8").split("\n")[0].replace(/^\/\/\s*/, "");
     out.push({ card: f.replace(/\.tsx$/, ""), about, size: C.PreviewSize, sampleProps: C.PreviewProps });

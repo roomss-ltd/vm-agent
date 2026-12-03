@@ -137,7 +137,23 @@ func TestVMAgentContract(t *testing.T) {
 	}))
 	t.Cleanup(hermes.Close)
 	writeFile(t, filepath.Join(home, ".config", "vm-agent", "api-key"), "contract-key\n")
-	go p.e.s.sampleLoop() // fleet_status, vm_status and pane_chat ask the sampler for a tick
+	// fleet_status, vm_status and pane_chat ask the sampler for a tick. The panel's sampleLoop would also start the
+	// file index walking the box's real /tmp and never stop, so this test runs the same ticks and stops them at the end.
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		var st sampleState
+		for {
+			p.e.s.tick(time.Now(), &st)
+			select {
+			case <-stop:
+				return
+			case <-p.e.s.wake:
+			case <-time.After(2 * time.Second):
+			}
+		}
+	}()
+	t.Cleanup(func() { close(stop); <-stopped })
 	cmd := exec.Command("uv", "run", "--quiet", "--with", "mcp>=2.3,<3", "python", "contract_panel.py")
 	cmd.Dir = filepath.Join(vm, "mcp")
 	cmd.Env = append(os.Environ(), "PANEL_AGENT_URL="+p.url, "PANEL_AGENT_TOKEN_FILE="+p.tok, "CONTRACT_HOME="+home,
