@@ -20,7 +20,7 @@ fi
 hermes pm install --extra anthropic --extra telegram --extra google --extra mcp --extra cron --extra web \
   --extra ddgs --extra doc-extract --extra vision --extra pty --extra stt-whisper </dev/null >/dev/null
 # Hermes' template leaves an empty `max_concurrent_sessions:` that it then warns about every second
-hermes config get max_concurrent_sessions >/dev/null 2>&1 && hermes config unset max_concurrent_sessions >/dev/null
+hermes config get max_concurrent_sessions >/dev/null 2>&1 && hermes config unset max_concurrent_sessions >/dev/null || true
 
 ENV=~/.hermes/.env
 envget() { sed -n "s/^$1=//p" "$ENV" 2>/dev/null | tail -1 | tr -d "\"'"; }
