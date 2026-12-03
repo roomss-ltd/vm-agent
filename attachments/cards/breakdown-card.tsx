@@ -1,14 +1,14 @@
 // How a whole splits into parts: memory by process, spend by service, failures by cause. A donut and its legend.
 /** @jsxRuntime automatic */
 import { Attachment, DonutChart, Row, Column, Text } from "@message-ui/components";
-import { T, card } from "../theme";
+import { T, card, withUnit } from "../theme";
 
 type Props = {
   title: string;
   subtitle?: string;
   center?: string; // in the ring, e.g. "17 GB"
   centerSub?: string; // under it, e.g. "used"
-  unit?: string; // after each legend value, e.g. " GB"
+  unit?: string; // after each legend value, e.g. "GB" (spaced by withUnit)
   segments: { label: string; value: number; color?: string }[];
 };
 
@@ -26,7 +26,7 @@ export default function BreakdownCard({ title, subtitle, center, centerSub, unit
             <Row key={s.label} style={{ alignItems: "center", marginBottom: 9 }}>
               <div style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: s.color, marginRight: 8 }} />
               <Text style={{ fontSize: 13, color: T.text, flex: 1 }}>{s.label}</Text>
-              <Text style={{ fontSize: 13, color: T.muted, marginLeft: 8 }}>{`${s.value}${unit} · ${Math.round((s.value / total) * 100)}%`}</Text>
+              <Text style={{ fontSize: 13, color: T.muted, marginLeft: 8 }}>{`${withUnit(s.value, unit)} · ${Math.round((s.value / total) * 100)}%`}</Text>
             </Row>
           ))}
         </Column>
