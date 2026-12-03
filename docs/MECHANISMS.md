@@ -2,7 +2,7 @@
 
 Every moving part that keeps JARVIS running or keeps it in check, each with **what** it is, **why** it exists, **where**
 it lives, and **how to check** it. Paths are relative to this repo unless they start with `~`. For the big picture see
-[ARCHITECTURE.md](ARCHITECTURE.md); for the threads framework see [THREADS.md](THREADS.md).
+[ARCHITECTURE.md](ARCHITECTURE.md).
 
 Contents:
 [ensure-agent.sh and run-agent.sh](#ensure-agentsh-and-run-agentsh-staying-alive) ·
@@ -10,7 +10,7 @@ Contents:
 [Telegram buttons](#telegram-reply-buttons-the-vm-telegram-plugin) · [voice notes](#voice-notes-speech-to-text) ·
 [jarvis CLI](#jarvis-cli-one-conversation-per-pane) · [guard-no-merge-hook](#guard-no-merge-hook) ·
 [notify-owner](#notify-owner-escalation-with-a-rate-limit) · [proof-check](#proof-check) ·
-[visual cards](#visual-cards-attachments) · [reply blocks](#reply-blocks-tables-buttons-cards-artifacts) ·
+[visual cards](#visual-cards-attachments) · [reply blocks](#reply-blocks-the-panels-components) ·
 [contract tests](#contract-tests) · [secrets](#secrets-handling) · [panel-side mechanisms](#mechanisms-that-live-in-the-panel)
 
 ---
@@ -67,7 +67,7 @@ already done:
 | `TELEGRAM_HOME_CHANNEL` | set to the first id in `TELEGRAM_ALLOWED_USERS`, only if it is unset |
 | `approvals.mode off`, `approvals.cron_mode approve`, `approvals.unattended_mode approve`, `terminal.cwd "$HOME"` | `hc` helper sets a key only if its value differs |
 | `stt.*` | see [voice notes](#voice-notes-speech-to-text) |
-| symlinks | `~/.hermes/SOUL.md`, `~/.hermes/LEAD.md`, `~/.hermes/plugins/vm-telegram`, `~/.local/bin/{jarvis,feature,feature-doc}`, `~/.claude/skills/jarvis`, and `~/.local/bin/uv` (so JARVIS's shell finds it); `ln -sfn` |
+| symlinks | `~/.hermes/SOUL.md`, `~/.hermes/plugins/vm-telegram`, `~/.local/bin/jarvis`, `~/.claude/skills/jarvis`, and `~/.local/bin/uv` (so JARVIS's shell finds it); `ln -sfn` |
 | `skills.external_dirs`, `mcp_servers.vm.command/args` | point Hermes at `hermes/skills/` and at `uv run --quiet --script mcp/vm_mcp.py` |
 | `hermes plugins enable vm-telegram` | only if not already in `plugins.enabled` |
 | fleet pings | `hermes/scripts/*.py` copied to `~/.hermes/scripts/`, `cron.wrap_response false`, `cron.mirror_delivery true`, and the `fleet-pings` cron job created only if `hermes cron list` does not show it |
@@ -75,7 +75,7 @@ already done:
 It **never asks for secrets**. Model keys, the Telegram bot token and the allowed user ids are entered in the Hermes
 dashboard or with `hermes config set NAME value` (upper-case names land in `~/.hermes/.env`).
 
-**Why.** The repo is the source of truth for behaviour (`SOUL.md`, `LEAD.md`, skills, tools); `~/.hermes` is where
+**Why.** The repo is the source of truth for behaviour (`SOUL.md`, skills, tools); `~/.hermes` is where
 Hermes reads it. Symlinks mean an edit takes effect on the next gateway restart with no copy step; running setup on every
 start (`run-agent.sh`) means a fresh checkout converges to the same machine.
 
@@ -89,7 +89,7 @@ guard" in [the README](../README.md#first-time-configuration)).
 ./setup.sh                                  # ends with "vm-agent: Hermes configured"; a second run changes nothing
 hermes config get approvals.mode            # off
 hermes config get mcp_servers.vm.command    # the uv path
-ls -l ~/.hermes/SOUL.md ~/.hermes/LEAD.md ~/.hermes/plugins/vm-telegram
+ls -l ~/.hermes/SOUL.md ~/.hermes/plugins/vm-telegram
 hermes cron list                            # a job named fleet-pings
 ```
 
@@ -102,13 +102,11 @@ hermes cron list                            # a job named fleet-pings
 (`GET /agent/notes`), picks the ones newer than the last it saw, and **prints** them; whatever it prints is delivered to
 the Telegram home chat, and printing nothing sends nothing. No model is involved (`--no-agent`).
 
-- Kinds sent: `done, asking, stalled, ci, sec, disk, mem, thread` (override with `VM_AGENT_PING_KINDS`, a comma list).
+- Kinds sent: `done, asking, stalled, ci, disk, mem` (override with `VM_AGENT_PING_KINDS`, a comma list).
 - At most the last 10 new notes per message; the first run starts from "now" so history is not replayed; if the
   panel's note ids were reset, it starts again from the newest note.
-- Each line carries an address the reply can use: `[<session>:<pane>]` for a pane, `[thread:<id>]` for a lead that needs
-  the owner. For an `asking` agent the ping includes the options of the dialog on its screen
-  (`GET /agent/pane/screen`), so the owner can answer from the phone.
-- Panes that belong to a thread's team are skipped: their news goes to their lead (the panel hands it over), not to Telegram.
+- A pane's line carries an address the reply can use: `[<session>:<pane>]`. For an `asking` agent the ping includes the
+  options of the dialog on its screen (`GET /agent/pane/screen`), so the owner can answer from the phone.
 - State: `~/.local/state/vm-agent/pings.json` (`{"last": <note id>}`).
 
 `cron.mirror_delivery true` copies the delivered text into the Telegram DM's session, so the owner's reply
@@ -198,7 +196,6 @@ jarvis "PR #212 is green and ready for review"      # waits up to 90 s for the a
 jarvis --no-wait "nightly import done: 1,204 rows"  # send and return
 some-report | jarvis -                               # message from stdin
 jarvis --wait 300 "..."                              # wait longer (seconds)
-jarvis --resend <file>                               # send again a report saved as "Not sent"
 ```
 
 Routing, in order:
@@ -206,11 +203,7 @@ Routing, in order:
 1. **A muted pane** (its `session:pane` is a line in `~/.config/vm-agent/muted-panes`): the message is parked in
    `~/.local/state/vm-agent/muted-outbox/<session>-<pane>.log` for JARVIS's next check-in, never posted to the owner, and the
    agent is told to decide by itself.
-2. **A thread's team** (the pane's zellij session is a live thread's `team`, looked up in `GET /agent/threads`): the message
-   goes to that thread's lead via `POST /agent/thread/send` and the call returns at once; the lead answers in the pane as
-   `[From your lead]`. If the panel cannot be asked after three quick tries, nothing is guessed: the message is saved with the
-   pane's identity in `~/.local/state/vm-agent/unsent/` and `jarvis --resend <file>` (from that same pane) sends it later.
-3. **Everything else:** the pane gets its own conversation with JARVIS, a Hermes session `agent-<session>-<pane>` (a terminal
+2. **Any other pane:** it gets its own conversation with JARVIS, a Hermes session `agent-<session>-<pane>` (a terminal
    outside zellij shares one called `agent-shell`) on the API server (`POST /api/sessions`, then `/api/sessions/<id>/chat`), so JARVIS remembers what that pane told it and the owner
    can read it in the panel. The text JARVIS sees starts `[From the Claude agent in <session>:<pane>, working in <dir>]`.
    A detached child holds the turn so it finishes whatever the caller does; if the answer takes longer than `--wait`, the
@@ -221,13 +214,13 @@ JARVIS writes back with the `pane_send` tool (text starting `[From JARVIS]`). Th
 `[From JARVIS]` message.
 
 **Why.** Agents need a way to say "I am blocked on a decision" or "the thing you are waiting for is done" that reaches a person
-without every agent holding a Telegram token, and a lead needs to hear from its team without polling.
+without every agent holding a Telegram token.
 
-**Where.** `bin/jarvis`; state under `~/.local/state/vm-agent/` (`agent-replies/`, `unsent/`, `muted-outbox/`); env overrides
+**Where.** `bin/jarvis`; state under `~/.local/state/vm-agent/` (`agent-replies/`, `muted-outbox/`); env overrides
 `JARVIS_URL` (default `http://127.0.0.1:8642`) and `PANEL_AGENT_URL` (default `http://127.0.0.1:7778`).
 
 **Check.** `python3 bin/test_jarvis.py` (a stand-in Hermes and panel; prints `ok`). Live: `jarvis --no-wait "test"` from a pane, then
-look for a conversation named "Claude agent <session>:<pane>" in the panel.
+look for the message in the panel's J.A.R.V.I.S Messages, labelled `Claude · <session>:<pane>`, with JARVIS's answer under it.
 
 ---
 
@@ -252,8 +245,7 @@ running sessions need a restart):
 Adding a pane to the mute list is a line `session:pane` in `~/.config/vm-agent/muted-panes`; pane ids are zellij's, so
 update it after a restart renumbers panes.
 
-**Limits.** It guards Claude Code panes that are on the mute list only. A thread's team is not muted automatically: it is
-bound by the written rule in `LEAD.md`. Pattern matching is a guard rail, not a sandbox.
+**Limits.** It guards Claude Code panes that are on the mute list only. Pattern matching is a guard rail, not a sandbox.
 
 **Check.**
 
@@ -274,7 +266,7 @@ exits 3, telling the agent to decide with its advisor or note the question in `O
 appended to `~/.local/state/vm-agent/escalations/log` for JARVIS to read; the last-sent time per pane is a
 `<session>-<pane>.last` file next to it.
 
-**Why.** Autonomous agents that cannot ask a lead need an exit for a real impasse, but an agent that pings on every doubt is
+**Why.** Autonomous agents with nobody to ask need an exit for a real impasse, but an agent that pings on every doubt is
 worse than none. The limit and the "only for an impasse or a critical decision" wording keep it rare.
 
 **Where.** `bin/notify-owner` (linked into `~/.local/bin` by `setup.sh`).
@@ -311,7 +303,8 @@ installed; the original bytes otherwise), then it re-checks.
 
 **What.** `attachments/` is a small message-ui project (the `@message-ui/*` npm packages; React rendered to a PNG).
 `cards/` holds six templates: `metric-card`, `breakdown-card`, `rings-card`, `list-card`, `tasks-card`, `visual-gallery`;
-`render.tsx` renders one with your data:
+`render.tsx` renders one with your data, exactly the props given (a left-out delta or caption stays out; only a render
+without `--props` draws the card's sample `PreviewProps`):
 
 ```sh
 cd attachments
@@ -335,18 +328,23 @@ in both channels.
 
 ---
 
-## Reply blocks: tables, buttons, cards, artifacts
+## Reply blocks: the panel's components
 
-**What.** `SOUL.md` teaches JARVIS fenced blocks that the panel renders richly and Telegram handles as described there:
-` ```table ` (typed columns), ` ```buttons `, ` ```card `, ` ```chart ` and ` ```mermaid `, ` ```artifact ` (show a file an agent made, with
-comment pins that come back as `[Comments on an artifact: <title>]`), ` ```proposal ` (a takeover card from the scout), and four
-extra component blocks (` ```params `, ` ```ratemodel `, ` ```rates `, ` ```asset `). Images the owner sends arrive as
-`[Attached image: <path>]` lines (saved in `~/jarvis-files/uploads`), other files as `[Attached file: <path>]`.
+**What.** `SOUL.md` teaches JARVIS fenced blocks that the panel draws as components and Telegram handles as described there:
+` ```table ` (typed columns), ` ```buttons `, ` ```card `, ` ```chart ` and ` ```mermaid `, ` ```params `, ` ```ratemodel `,
+` ```rates `, ` ```asset `, ` ```artifact ` (an HTML page opened beside the chat; the owner's comments arrive as
+`[Changes to the artefact "<title>"]` and JARVIS answers each one on the page, appending `{"by": "agent", "text", "at"}` to
+that mark's `replies` in `<page>.comments.json`), ` ```cp:snap ` (a live HTML canvas) and ` ```cp:file ` (files of any type,
+opened in the panel's viewer). The bare names are legacy aliases the panel accepts in J.A.R.V.I.S's chat only; every other
+component needs the `cp:` prefix. A block that does not match its spec shows an error card saying why. Images the owner
+sends arrive as `[Attached image: <path>]` lines (saved in `~/jarvis-files/uploads`), other files as `[Attached file: <path>]`.
 
-**Why.** Rendering lives in the panel (`web/ai-rich.js`, `assistant.js`), so the assistant only has to emit a block; the
-instructions are behaviour, not code.
+**Why.** Rendering and the fields of every component live in the panel (`web/components/*.json` and their renderers), so the
+assistant only has to emit a block; the instructions are behaviour, not code.
 
-**Where.** `hermes/SOUL.md` (the format reference). **Check.** Ask JARVIS for "a table of my agents" in the panel.
+**Where.** `hermes/SOUL.md` (the common ones, with examples); every component's fields in the skill the panel generates from
+its specs, `~/.local/state/control-panel/skills/cp-components/SKILL.md`, which `SOUL.md` points JARVIS at. **Check.** Ask
+JARVIS for "a table of my agents" in the panel.
 
 ---
 
@@ -354,18 +352,19 @@ instructions are behaviour, not code.
 
 **What.** Two Python/Go layers keep this repo and the panel in step:
 
-- `mcp/contract/run.sh <control-panel checkout>` copies a panel checkout to a temp dir (isolated home, fake zellij sockets,
+- `mcp/contract/run.sh <control-panel checkout>` copies a panel checkout to a temp dir (isolated home, fake /proc, fake zellij,
   fake Hermes; nothing live is touched), adds this repo's `mcp/contract/*_test.go`, and runs
-  `go test -run '^TestVMAgent' -v` against the panel's **real** agent API, driving the **real** `vm_mcp` tools and `bin/jarvis`
-  through `mcp/contract_panel.py`. It asserts what the client sends and what the panel does with it (records on disk,
-  verified plan states, refusals, owner-only routes not reachable, delivery of team news, ...). Options: `RACE=1`,
-  `TIMEOUT=40m` (default 20m), `RUN=<regex>`; `LIVE_VM_AGENT_DIR=<deployed vm-agent>` adds two live-companion checks.
+  `go test -run '^TestVMAgent' -v` against the panel's **real** agent API. `TestVMAgentContract` checks that every `/agent`
+  route the clients name is served, runs the fleet-pings script (sent once, with the dialog's options, not again after a
+  panel restart), drives every **real** `vm_mcp` tool and `bin/jarvis` through `mcp/contract_panel.py`, then checks what
+  reached zellij and Hermes. `TestVMAgentServe` checks the disposable panel the smoke script uses. Options: `RACE=1`,
+  `TIMEOUT=40m` (default 20m), `RUN=<regex>`.
 - `mcp/contract/hermes-smoke.sh <control-panel checkout> [--run]`: with `--run`, a real Hermes (fresh temp `HOME` and
-  `HERMES_HOME`, only three `vm` tools exposed, 4 turns max) calls `thread_list` and `thread_update` against a disposable panel.
+  `HERMES_HOME`, only three `vm` tools exposed, 4 turns max) calls `recent_events` and `pane_send` against a disposable panel.
   It uses `ANTHROPIC_API_KEY` from the environment or a no-echo prompt, so it **bills a real model call**; without `--run` it only sets up
   and prints the command.
 
-**Why.** The two repos change independently but share an HTTP contract (the `/agent/*` routes and the record rules). A client
+**Why.** The two repos change independently but share an HTTP contract (the `/agent/*` routes and their answers). A client
 test that fakes the panel proves nothing about the panel; this one uses the panel's own handlers.
 
 **Where.** `mcp/contract/`, `mcp/contract_panel.py`. **Check.** `sh mcp/contract/run.sh ~/projects/control-panel` (needs `go`,
@@ -379,7 +378,7 @@ test that fakes the panel proves nothing about the panel; this one uses the pane
 |---|---|---|---|
 | Model keys, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS`, `API_SERVER_KEY` | `~/.hermes/.env` | 0600 | Hermes (and `setup.sh`, to compare values) |
 | The Hermes API key shared with the panel | `~/.config/vm-agent/api-key` (dir 0700) | 0600 | the panel (`-ai-key-file`), `bin/jarvis` |
-| The panel's agent API bearer token | `~/.config/control-panel/agent-token` | 0600, created by the panel on first start | `mcp/vm_mcp.py`, `bin/jarvis`, `bin/feature-doc`, `hermes/scripts/fleet_pings.py` |
+| The panel's agent API bearer token | `~/.config/control-panel/agent-token` | 0600, created by the panel on first start | `mcp/vm_mcp.py`, `bin/jarvis`, `hermes/scripts/fleet_pings.py` |
 | Google OAuth client and token | `~/.hermes/google_client_secret.json`, `~/.hermes/google_token.json` | Hermes-managed | Hermes' Google skill |
 
 Rules the repo follows, and expects you to follow:
@@ -404,11 +403,11 @@ through email worries you, set `approvals.mode smart` or run mail-reading jobs w
 
 ## Mechanisms that live in the panel
 
-These are in the control-panel repo but shape how JARVIS behaves; details in [THREADS.md](THREADS.md).
+These are in the control-panel repo but shape how JARVIS behaves.
 
-- **Thread turns with `LEAD.md`** (`threads.go`): every lead turn carries the playbook and the `[Feature record]` block.
-- **Team news outbox** (`teamdeliver.go`): durable hand-off of "your agents finished/asked/stalled" notes to the lead.
-- **Supervisor** (`featsup.go`): approval dialogs, exited agents, quiet teams, missed checkpoints, tickets; never kills.
-- **Record writer and verification** (`featdoc.go`, `featverify.go`): revision-checked writes, receipts, the done gate.
-- **Scout** (`scout.go`): hourly look for stalled hand-started sessions; a takeover proposal at most every 12 h.
 - **Notes** (`notes.go`): the notification list that fleet pings and `recent_events` read.
+- **Components** (`web/components.js`, `web/components/*.json`, `catalog.go`): what a reply block may hold and how it is drawn;
+  `catalog.go` writes the `cp-components` skill from the specs.
+- **Artefact side panel** (`web/artside.js`): the page beside the chat, its comments and the replies JARVIS writes into
+  `<page>.comments.json`.
+- **Cards** (`aicard.go`): a ` ```card ` block is drawn by this repo's `attachments/render.tsx --html`.

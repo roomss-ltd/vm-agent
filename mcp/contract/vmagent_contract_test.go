@@ -2,257 +2,202 @@ package main
 
 // The vm-agent side of the panel's contract. run.sh copies this file (it lives in vm-agent: mcp/contract/) into a
 // checkout of the control-panel repo and runs it there. The panel's real agent API runs on an isolated home with fake
-// zellij sockets and a fake Hermes; the real vm_mcp tools and bin/jarvis drive it (mcp/contract_panel.py).
+// zellij (helpers_test.go) and a fake Hermes; the real vm_mcp tools, bin/jarvis and the fleet-pings script drive it.
 
 import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
+	"maps"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
-// TestVMAgentContract runs the vm-agent driver (mcp/contract_panel.py) against the panel's agent API, then checks from
-// the Go side: the owner verifies the steps and accepts the outcomes so that vm_mcp's done is accepted; the lead's
-// instructions are LEAD.md plus the owner's record block; threads, notes and the supervisor survive a panel restart and
-// fleet pings go out once and only for material events; and a worker's bin/jarvis report reaches its lead. It is
-// skipped unless VM_AGENT_DIR points at a vm-agent checkout.
+// TestVMAgentContract checks, against the panel's real handlers: every agent route the vm-agent clients call is
+// served; fleet pings go out once, with the dialog's options, and not again after a panel restart; every vm_mcp tool
+// works (mcp/contract_panel.py); what they typed reached zellij; and a bin/jarvis report is a turn in that pane's own
+// JARVIS conversation whose late answer is typed back into the pane. It is skipped unless VM_AGENT_DIR points at a
+// vm-agent checkout.
 func TestVMAgentContract(t *testing.T) {
 	vm := os.Getenv("VM_AGENT_DIR")
 	if vm == "" {
 		t.Skip("VM_AGENT_DIR: the vm-agent checkout to test")
 	}
-	v := newSupEnv(t, "")
-	v.e.s.scout.load() // the real server's scoutLoop does this; thread_open(team=) marks the takeover there
-	home := v.e.s.cfg.home
-	tok := filepath.Join(home, ".config", "control-panel", "agent-token")
-	writeFile(t, tok, "contract-token")
-	ts := httptest.NewServer(v.e.s.agentHandler("contract-token"))
-	t.Cleanup(ts.Close)
+	p := vmNewPanel(t)
+	home := p.e.s.cfg.home
 
-	cmd := exec.Command("uv", "run", "--quiet", "--with", "mcp>=2.3,<3", "python", "contract_panel.py")
-	cmd.Dir = filepath.Join(vm, "mcp")
-	cmd.Env = append(os.Environ(), "PANEL_AGENT_URL="+ts.URL, "PANEL_AGENT_TOKEN_FILE="+tok,
-		"CONTRACT_HOME="+home, "CONTRACT_SOCK="+v.e.s.sys.sockDir, "CONTRACT_THREADS="+v.a.threadsFile)
-	var plog strings.Builder // the panel's log: shows which step of the team+plan update failed
-	log.SetOutput(io.MultiWriter(os.Stderr, &plog))
-	out, err := cmd.CombinedOutput()
-	log.SetOutput(os.Stderr)
-	t.Logf("driver:\n%s", out)
-	if l := plog.String(); !strings.Contains(l, "thread fifth-manager: save:") || strings.Contains(l, "thread fifth-manager: plan intent") ||
-		strings.Contains(l, "thread fifth-manager: plan write") {
-		t.Errorf("SCENARIO FAILED: A3b the injected failure didn't hit the final threads.json save after the journal and PLAN.md writes; panel log:\n%s", l)
-	} else {
-		t.Log("SCENARIO ok: A3b the failure hit the final save, after the journal and PLAN.md writes")
-	}
-	if ee, ok := err.(*exec.ExitError); ok && ee.ExitCode() == 3 {
-		t.Errorf("driver: panel gaps (above); the rest goes on")
-	} else if err != nil {
-		t.Fatalf("driver: %v", err)
-	}
-	m := regexp.MustCompile(`(?m)^TID=(\S+)$`).FindSubmatch(out)
-	if m == nil {
-		t.Fatal("no thread id from the driver")
-	}
-	// the owner verifies both steps on the page (session login, the plan's rev) and accepts the outcomes; then vm_mcp's done is accepted
-	h := v.e.authed(v.e.login(t))
-	vsess := "Owner-Feature"
-	var g4 []string
-	for _, st := range v.e.s.featDossier(vsess).Milestones[0].Steps {
-		vb, _ := json.Marshal(map[string]string{"session": vsess, "key": st.Key, "rev": v.e.s.featDossier(vsess).Rev})
-		if r := v.e.do(t, "POST", "/api/term/feature/verify", string(vb), h); r.StatusCode != 200 {
-			g4 = append(g4, fmt.Sprintf("owner verify %q answered %d", st.Text, r.StatusCode))
+	// C1: every /agent route named in the clients' source answers with its own handler, not the mux's 404
+	routes := map[string]bool{}
+	for _, f := range []string{"mcp/vm_mcp.py", "bin/jarvis", "hermes/scripts/fleet_pings.py"} {
+		b, err := os.ReadFile(filepath.Join(vm, f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range regexp.MustCompile(`/agent/[a-z][a-z/]*[a-z]`).FindAllString(string(b), -1) {
+			routes[r] = true
 		}
 	}
-	if why := vmAcceptOutcomes(t, v, vsess); why != "" {
-		g4 = append(g4, why)
-	}
-	dc := exec.Command("uv", "run", "--quiet", "--with", "mcp>=2.3,<3", "python", "-c",
-		"import sys,vm_mcp as m\nprint(m.thread_update(sys.argv[1], status='done', note='verified by the owner'))", string(m[1]))
-	dc.Dir = filepath.Join(vm, "mcp")
-	dc.Env = append(os.Environ(), "PANEL_AGENT_URL="+ts.URL, "PANEL_AGENT_TOKEN_FILE="+tok)
-	if b, err := dc.CombinedOutput(); err != nil || !strings.Contains(string(b), "[done") {
-		g4 = append(g4, fmt.Sprintf("vm_mcp done after the owner's verification: %v %s", err, b))
-	}
-	if len(g4) > 0 {
-		t.Errorf("SCENARIO FAILED: G4 owner verification then done through vm_mcp: %s", strings.Join(g4, "; "))
-	} else {
-		t.Log("SCENARIO ok: G4 owner-verified steps and accepted outcomes, then done through vm_mcp")
-	}
-	// every lead turn: this checkout's LEAD.md, then the record block naming the owner's folder (startup/resume context)
-	v.a.mu.Lock()
-	v.a.leadFile = filepath.Join(vm, "hermes", "LEAD.md")
-	ins := v.a.instructions(string(m[1]))
-	v.a.mu.Unlock()
-	rec := tilde(filepath.Join(home, "jarvis-files", "features", "Owner-Feature"))
-	for _, want := range []string{"single source of truth", "team: the zellij session `Owner-Feature`", "[Feature record]", rec,
-		"- M1 Owner's milestone [done] Owner's own step @Builder"} {
-		if !strings.Contains(ins, want) {
-			t.Fatalf("lead instructions lack %q:\n%s", want, ins)
+	var bad []string
+	for r := range routes {
+		served := false
+		for _, method := range []string{"GET", "POST"} {
+			req, _ := http.NewRequest(method, p.url+r, strings.NewReader("{}"))
+			req.Header.Set("Authorization", "Bearer contract-token")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			served = served || !(resp.StatusCode == 404 && strings.Contains(string(b), "404 page not found"))
+		}
+		if !served {
+			bad = append(bad, r)
 		}
 	}
-	if strings.Contains(ins, "{id}") || strings.Contains(ins, "{team}") {
-		t.Fatal("an unfilled placeholder in LEAD.md")
+	if !routes["/agent/notes"] || !routes["/agent/pane/input"] || len(bad) > 0 {
+		t.Fatalf("SCENARIO FAILED: C1 routes the clients call but the panel doesn't serve: %v (found %v)", bad, slices.Sorted(maps.Keys(routes)))
 	}
-	t.Log("SCENARIO ok: G1 lead instructions = this LEAD.md + the owner's record block")
-	// restart across the boundary: fleet pings' cursor set, an agent of the bound team working, then the panel restarts
-	// (threads, notes and supervisor reloaded from disk) and the agent is gone while it was down
-	run := func(name string, args ...string) string {
-		c := exec.Command(name, args...)
-		c.Dir = filepath.Join(vm, "mcp")
-		c.Env = append(os.Environ(), "PANEL_AGENT_URL="+ts.URL, "PANEL_AGENT_TOKEN_FILE="+tok)
-		if name != "uv" { // fleet_pings reads ~ (token, cursor); uv keeps its cache under the real HOME
-			c.Env = append(c.Env, "HOME="+home)
-		}
+	t.Logf("SCENARIO ok: C1 all %d agent routes the clients call are served: %v", len(routes), slices.Sorted(maps.Keys(routes)))
+
+	// C2: fleet pings, as the cron job runs them (the token and the cursor under the panel's home)
+	pings := func() string {
+		c := exec.Command("python3", filepath.Join(vm, "hermes", "scripts", "fleet_pings.py"))
+		c.Env = append(os.Environ(), "HOME="+home, "PANEL_AGENT_URL="+p.url)
 		b, err := c.CombinedOutput()
 		if err != nil {
-			t.Fatalf("%s %v: %v\n%s", name, args, err, b)
+			t.Fatalf("fleet_pings.py: %v\n%s", err, b)
 		}
 		return string(b)
 	}
-	pings := func() string { return run("python3", filepath.Join(vm, "hermes", "scripts", "fleet_pings.py")) }
-	pings()
-	now := time.Now()
-	look := func(panes ...TPane) {
-		now = now.Add(31 * time.Second)
-		v.e.s.observeTeams(now, Terminals{Sessions: []TSession{{Name: "Owner-Feature", Tabs: []TTab{{ID: 1, Name: "Builder", Panes: panes}}}}}, CI{}, Resources{})
+	note := func(kind, level, title, goTo string) {
+		n := p.e.s.notes
+		n.mu.Lock()
+		n.add(time.Now(), kind, level, title, "", goTo)
+		n.saveLocked()
+		n.mu.Unlock()
 	}
-	look(v.agent("working", now.Unix()))
-	v.a.mu.Lock()
-	v.a.threads = nil
-	v.a.loadThreads()
-	th := *v.a.thread(string(m[1]))
-	v.a.mu.Unlock()
-	v.e.s.notes = newNotifier(v.e.s.notes.file)
-	v.e.s.sup = newFeatSup(v.e.s.sup.file)
-	look()
-	look()
-	v.e.s.raise(now, &th, true, "contract:material", "warn", "an approval has waited 3 minutes", "Builder asks to run the migration")
-	v.e.s.raise(now, &th, false, "contract:lead-only", "info", "routine supervision only", "")
-	ls := run("uv", "run", "--quiet", "--with", "mcp>=2.3,<3", "python", "-c", "import vm_mcp as m; print(m.thread_list(True)); print(m.recent_events())")
-	if !strings.Contains(ls, string(m[1])+` "Owner feature manager" [done] team Owner-Feature`) || !strings.Contains(ls, "[exited/warn]") ||
-		!strings.Contains(ls, "pane:Owner-Feature:3") {
-		t.Fatalf("after the restart, thread_list/recent_events:\n%s", ls)
+	if out := pings(); out != "" {
+		t.Fatalf("SCENARIO FAILED: C2 the first run starts from now, but it sent: %s", out)
 	}
-	p := pings()
-	if !strings.Contains(p, "an approval has waited 3 minutes [thread:"+string(m[1])+"]") || strings.Contains(p, "routine supervision") ||
-		strings.Contains(p, "Owner-Feature:3") {
-		t.Fatalf("fleet pings (owner: material only, a managed team's panes go to its lead):\n%s", p)
-	}
-	if p2 := pings(); p2 != "" {
-		t.Fatalf("fleet pings repeated: %s", p2)
-	}
-	t.Log("SCENARIO ok: G2 restart (threads, notes, supervisor reloaded; exit while down) and fleet pings (material only, once)")
-	t.Logf("after restart:\n%s\nowner pinged:\n%s", ls, p)
-	// the worker's bin/jarvis report is a turn in that thread's lead conversation, tagged with its pane
-	tid := string(m[1])
-	for end := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		var said []string
-		for _, g := range v.turns("thread-" + tid) {
-			said = append(said, g["message"].(string))
-		}
-		j := strings.Join(said, "\n---\n")
-		if strings.Contains(j, "Owner-Feature:3") && strings.Contains(j, "step one done") {
-			t.Log("SCENARIO ok: G3 the worker's report reached its lead")
-			t.Logf("lead heard: %s", j[strings.Index(j, "Owner-Feature:3")-40:][:200])
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatalf("the worker's report never reached thread %s's lead; its turns:\n%s", tid, j)
+	note("asking", "warn", "Builder needs your answer", "pane:"+vmSession+":3")
+	note("ci", "bad", "CI failed: tests / unit", "ci")
+	out := pings()
+	for _, want := range []string{"Fleet\n", "❓ Builder needs your answer [" + vmSession + ":3]\nDo you want to proceed?\n  1. Yes\n",
+		"❌ CI failed: tests / unit", "Reply to this message"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("SCENARIO FAILED: C2 fleet pings lack %q:\n%s", want, out)
 		}
 	}
-}
+	if again := pings(); again != "" {
+		t.Fatalf("SCENARIO FAILED: C2 fleet pings repeated: %s", again)
+	}
+	// a panel restart: the agent API goes down (Close waits for requests in flight), the notes come back from disk, and
+	// it comes up again on a new address
+	p.srv.Close()
+	p.e.s.notes = newNotifier(p.e.s.notes.file)
+	p.srv = httptest.NewServer(p.e.s.agentHandler("contract-token"))
+	t.Cleanup(p.srv.Close)
+	p.url = p.srv.URL
+	if again := pings(); again != "" {
+		t.Fatalf("SCENARIO FAILED: C2 fleet pings repeated after a panel restart: %s", again)
+	}
+	t.Logf("SCENARIO ok: C2 fleet pings: once, with the dialog's options, not again after a restart:\n%s", out)
 
-// TestVMAgentInterruptedCommit simulates a crash at each point of a team+plan update (journal written, PLAN.md
-// written, threads.json committed), then a restart. Afterwards the canonical PLAN.md and the binding (on disk and
-// through vm_mcp) must agree: the whole update, or none of it. The crash is staged with the panel's own journal
-// record (planEdit).
-func TestVMAgentInterruptedCommit(t *testing.T) {
-	vm := os.Getenv("VM_AGENT_DIR")
-	if vm == "" {
-		t.Skip("VM_AGENT_DIR: the vm-agent checkout to test")
-	}
-	v := newSupEnv(t, "")
-	v.e.s.scout.load()
-	home := v.e.s.cfg.home
-	tok := filepath.Join(home, ".config", "control-panel", "agent-token")
-	writeFile(t, tok, "contract-token")
-	ts := httptest.NewServer(v.e.s.agentHandler("contract-token"))
-	t.Cleanup(ts.Close)
-	py := func(code string) string {
-		c := exec.Command("uv", "run", "--quiet", "--with", "mcp>=2.3,<3", "python", "-c", "import vm_mcp as m\n"+code)
-		c.Dir = filepath.Join(vm, "mcp")
-		c.Env = append(os.Environ(), "PANEL_AGENT_URL="+ts.URL, "PANEL_AGENT_TOKEN_FILE="+tok)
-		b, err := c.CombinedOutput()
-		if err != nil {
-			t.Fatalf("vm_mcp: %v\n%s", err, b)
+	// C3: every vm_mcp tool and bin/jarvis, from the driver; a fake Hermes holds each turn longer than jarvis waits
+	var hmu sync.Mutex
+	var turns []string
+	hermes := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Header.Get("Authorization") != "Bearer contract-key":
+			w.WriteHeader(401)
+		case r.Method == "POST" && r.URL.Path == "/api/sessions":
+			w.WriteHeader(201)
+			fmt.Fprint(w, "{}")
+		case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/chat"):
+			var b struct{ Message string }
+			json.NewDecoder(r.Body).Decode(&b)
+			hmu.Lock()
+			turns = append(turns, r.URL.Path+" "+b.Message)
+			hmu.Unlock()
+			time.Sleep(2 * time.Second)
+			fmt.Fprint(w, `{"message":{"role":"assistant","content":"Noted, thanks."}}`)
+		default:
+			w.WriteHeader(404)
 		}
-		return string(b)
-	}
-	restart := func() {
-		v.a.mu.Lock()
-		v.a.threads = nil
-		v.a.loadThreads()
-		v.a.mu.Unlock()
-	}
-	onDisk := func(id string) string {
-		var ts []thread
-		b, _ := os.ReadFile(v.a.threadsFile)
-		json.Unmarshal(b, &ts)
-		for _, x := range ts {
-			if x.ID == id {
-				return x.Team
+	}))
+	t.Cleanup(hermes.Close)
+	writeFile(t, filepath.Join(home, ".config", "vm-agent", "api-key"), "contract-key\n")
+	// fleet_status, vm_status and pane_chat ask the sampler for a tick. The panel's sampleLoop would also start the
+	// file index walking the box's real /tmp and never stop, so this test runs the same ticks and stops them at the end.
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		var st sampleState
+		for {
+			p.e.s.tick(time.Now(), &st)
+			select {
+			case <-stop:
+				return
+			case <-p.e.s.wake:
+			case <-time.After(2 * time.Second):
 			}
 		}
-		return ""
+	}()
+	t.Cleanup(func() { close(stop); <-stopped })
+	cmd := exec.Command("uv", "run", "--quiet", "--with", "mcp>=2.3,<3", "python", "contract_panel.py")
+	cmd.Dir = filepath.Join(vm, "mcp")
+	cmd.Env = append(os.Environ(), "PANEL_AGENT_URL="+p.url, "PANEL_AGENT_TOKEN_FILE="+p.tok, "CONTRACT_HOME="+home,
+		"JARVIS_URL="+hermes.URL)
+	b, err := cmd.CombinedOutput()
+	t.Logf("driver:\n%s", b)
+	if err != nil || !strings.Contains(string(b), "contract ok") {
+		t.Fatalf("SCENARIO FAILED: C3 the driver: %v", err)
 	}
-	const old, moved = "- [ ] Only step\n", "- [~] Only step\n"
-	for i, crash := range []string{"after the journal", "after PLAN.md", "after threads.json"} {
-		sess := fmt.Sprintf("Crash-%d", i)
-		os.WriteFile(filepath.Join(v.e.s.sys.sockDir, sess), nil, 0o600)
-		plan := filepath.Join(home, "jarvis-files", "features", sess, "PLAN.md")
-		writeFile(t, plan, old)
-		id := regexp.MustCompile(`opened thread (\S+)`).FindStringSubmatch(py(fmt.Sprintf("print(m.thread_open('Crash %d', 'b'))", i)))[1]
-		v.a.mu.Lock()
-		th := v.a.thread(id)
-		e := planEdit{Path: plan, Old: []byte(old), New: []byte(moved), ID: id, Updated: th.Updated + 1}
-		v.a.mu.Unlock()
-		whole := false
-		switch crash {
-		case "after PLAN.md":
-			os.WriteFile(plan, []byte(moved), 0o600)
-		case "after threads.json": // a real update commits; the crash leaves its journal behind
-			py(fmt.Sprintf("print(m.thread_update(%q, team=%q, plan='- [~] Only step'))", id, sess))
-			v.a.mu.Lock()
-			e.Updated = v.a.thread(id).Updated
-			v.a.mu.Unlock()
-			whole = true
-		}
-		jb, _ := json.Marshal(e)
-		os.WriteFile(v.a.txnFile(), jb, 0o600)
-		restart()
-		b, _ := os.ReadFile(plan)
-		ls := py("print(m.thread_list())")
-		bound := strings.Contains(ls, id+` "Crash`) && strings.Contains(ls, "team "+sess)
-		want, team := old, id
-		if whole {
-			want, team = moved, sess
-		}
-		if string(b) != want || onDisk(id) != team || bound != whole || txnLeft(v.a.txnFile()) {
-			t.Errorf("SCENARIO FAILED: I%d crash %s: PLAN.md %q (want %q), team on disk %q (want %q), bound per vm_mcp %v, journal left %v\n%s",
-				i+1, crash, b, want, onDisk(id), team, bound, txnLeft(v.a.txnFile()), ls)
-			continue
-		}
-		t.Logf("SCENARIO ok: I%d crash %s, then restart: %s", i+1, crash, map[bool]string{true: "the whole update stands", false: "none of it"}[whole])
-	}
-}
 
-// txnLeft reports whether the update journal file at p still exists.
-func txnLeft(p string) bool { _, err := os.Stat(p); return err == nil }
+	// C4: what the tools typed reached zellij, and jarvis's late answer came back into its pane
+	want := []string{
+		"--session " + vmSession + " action paste --pane-id terminal_3 -- run the tests",
+		"--session " + vmSession + " action send-keys --pane-id terminal_3 Esc",
+		"--session " + vmSession + " action new-tab --cwd ",
+		"--session " + vmSession + " action close-pane --pane-id terminal_9",
+		"--session " + vmSession + " action paste --pane-id terminal_3 -- [From JARVIS] Noted, thanks.",
+	}
+	var missing []string
+	for end := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		calls := strings.Join(p.z.calls(), "\n")
+		missing = missing[:0]
+		for _, w := range want {
+			if !strings.Contains(calls, w) {
+				missing = append(missing, w)
+			}
+		}
+		if len(missing) == 0 || time.Now().After(end) {
+			if len(missing) > 0 {
+				t.Fatalf("SCENARIO FAILED: C4 zellij never got %q; it got:\n%s", missing, calls)
+			}
+			break
+		}
+	}
+	if !regexp.MustCompile(`paste --pane-id terminal_9 -- cd \S+ && ls`).MatchString(strings.Join(p.z.calls(), "\n")) {
+		t.Fatalf("SCENARIO FAILED: C4 open_terminal's command never ran in the new pane")
+	}
+	t.Log("SCENARIO ok: C4 sends, keys, the new tab and its command, the closed pane and the late answer reached zellij")
+	hmu.Lock()
+	got := strings.Join(turns, "\n---\n")
+	hmu.Unlock()
+	if !strings.HasPrefix(got, "/api/sessions/agent-"+vmSession+"-3/chat [From the Claude agent in "+vmSession+":3, working in ") ||
+		!strings.HasSuffix(got, "\nthe build is green") || strings.Count(got, "/chat ") != 1 {
+		t.Fatalf("SCENARIO FAILED: C5 Hermes got the wrong turns:\n%s", got)
+	}
+	t.Log("SCENARIO ok: C5 bin/jarvis: one turn, in the pane's own conversation, tagged with its pane")
+}

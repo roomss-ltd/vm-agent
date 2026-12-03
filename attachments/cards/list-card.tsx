@@ -1,4 +1,5 @@
 // A short status list: agents and what they're doing, jobs, CI workflows, today's meetings. One row each.
+/** @jsxRuntime automatic */
 import { Attachment, Column, Divider, Row, Text } from "@message-ui/components";
 import { T, card } from "../theme";
 

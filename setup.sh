@@ -63,8 +63,6 @@ hc stt.prompt "JARVIS, Hermes, Claude, Codex, zellij, Telegram"
 
 # Who it is, what it knows about the VM, and its VM tools.
 ln -sfn "$HERE/hermes/SOUL.md" ~/.hermes/SOUL.md
-# A thread's product lead: the control panel sends this playbook with every thread turn (threads.go)
-ln -sfn "$HERE/hermes/LEAD.md" ~/.hermes/LEAD.md
 hc skills.external_dirs "[$HERE/hermes/skills]"
 UV=$(command -v uv)
 hc mcp_servers.vm.command "$UV"
@@ -75,11 +73,15 @@ mkdir -p ~/.hermes/plugins
 ln -sfn "$HERE/hermes/plugins/vm-telegram" ~/.hermes/plugins/vm-telegram
 hermes config get plugins.enabled 2>/dev/null | grep -q vm-telegram || hermes plugins enable vm-telegram >/dev/null
 
+# Links this script made to files the repo no longer has (the old thread playbook and feature helpers): only a
+# symlink into this repo whose target is gone, so nothing the owner made is touched.
+for l in ~/.hermes/* ~/.local/bin/*; do
+  if [ -L "$l" ] && [ ! -e "$l" ] && [[ "$(readlink "$l")" == "$HERE"/* ]]; then rm -f "$l"; fi
+done
+
 # Claude agents talk to JARVIS with `jarvis` (bin/jarvis); the jarvis skill tells Claude Code when and how.
 mkdir -p ~/.local/bin ~/.claude/skills
 ln -sfn "$HERE/bin/jarvis" ~/.local/bin/jarvis
-ln -sfn "$HERE/bin/feature" ~/.local/bin/feature # a thread's branch, its team's worktrees, one squashed commit into stage
-ln -sfn "$HERE/bin/feature-doc" ~/.local/bin/feature-doc # a feature record, read and written against its revision (the panel's writer)
 for h in notify-owner guard-no-merge-hook proof-check fable-advise; do ln -sfn "$HERE/bin/$h" ~/.local/bin/$h; done # agent helpers (the hook still has to be registered in ~/.claude/settings.json, see docs/MECHANISMS.md)
 # uv for JARVIS's shell too (`uv run --with pandas …` opens the files the owner sends): its terminal tool
 # always has ~/.local/bin on PATH, not always uv's own directory

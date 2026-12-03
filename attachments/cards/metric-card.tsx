@@ -1,11 +1,12 @@
 // A headline number with its trend: CPU, spend, CI pass rate, requests… One big value, how it moved, a line chart.
+/** @jsxRuntime automatic */
 import { Attachment, Heading, LineChart, Row, Text } from "@message-ui/components";
 import { T, card } from "../theme";
 
 type Props = {
   title: string;
-  value: string;
-  delta?: string; // "+12%", "-3", shown green when it starts with +, red with - (flip with goodWhenDown)
+  value: string | number;
+  delta?: string | number; // "+12%", 3, "-3", shown green when it starts with +, red with - (flip with goodWhenDown)
   caption?: string; // "vs last week"
   series: number[];
   labels?: string[];
@@ -13,8 +14,9 @@ type Props = {
   goodWhenDown?: boolean;
 };
 
-export default function MetricCard({ title, value, delta, caption, series, labels, color = T.palette[0], goodWhenDown }: Props) {
-  const up = delta?.trim().startsWith("+");
+export default function MetricCard({ title, value, delta: raw, caption, series, labels, color = T.palette[0], goodWhenDown }: Props) {
+  const delta = raw == null ? "" : String(raw).trim(); // a number is allowed too: 3 reads as up, -3 as down
+  const up = delta.startsWith("+") || Number(delta) > 0;
   const good = delta ? (goodWhenDown ? !up : up) : true;
   return (
     <Attachment style={card}>
@@ -50,3 +52,5 @@ MetricCard.PreviewProps = {
   labels: ["Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Mon"],
 } satisfies Props;
 MetricCard.PreviewSize = { width: 400, height: 330 };
+// the canvas fits the props (render.tsx asks): a left-out caption or labels row leaves no blank band in the PNG
+MetricCard.sizeFor = (p: Props) => ({ width: 400, height: 260 + (p.caption ? 20 : 0) + (p.labels?.length ? 30 : 0) });
