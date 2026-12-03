@@ -1,7 +1,7 @@
 // Three goals at a glance, Apple Watch style: today's CI passes vs target, agents done vs started, inbox zero…
 /** @jsxRuntime automatic */
 import { ActivityRings, Attachment, Column, Row, Text } from "@message-ui/components";
-import { T, card } from "../theme";
+import { T, card, withUnit } from "../theme";
 
 type Ring = { label: string; current: number; goal: number; unit?: string };
 type Props = { title: string; subtitle?: string; rings: [Ring, Ring, Ring] };
@@ -21,7 +21,7 @@ export default function RingsCard({ title, subtitle, rings }: Props) {
           {rings.map((r, i) => (
             <Column key={r.label} style={{ marginBottom: 10, flex: "none" }}>
               <Text style={{ fontSize: 13, color: T.muted }}>{r.label}</Text>
-              <Text style={{ fontSize: 20, fontWeight: 700, color: COLORS[i] }}>{`${r.current}/${r.goal}${r.unit ?? ""}`}</Text>
+              <Text style={{ fontSize: 20, fontWeight: 700, color: COLORS[i] }}>{`${r.current}/${withUnit(r.goal, r.unit)}`}</Text>
             </Column>
           ))}
         </Column>
